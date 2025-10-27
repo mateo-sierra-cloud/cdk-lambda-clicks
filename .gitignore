@@ -106,3 +106,4 @@ junit.xml
 # Local development files
 local/
 *.local.*
+command.txt
