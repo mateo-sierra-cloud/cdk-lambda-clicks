@@ -1,42 +1,14 @@
 # cdk-lambda-clicks
 
-AWS CDK project that deploys a Lambda function to insert random click metrics into MongoDB Atlas every 2 minutes.
+AWS CDK project that deploys a Lambda function to insert random click metrics into DynamoDB every 2 minutes.
 
 ## Overview
 
 This project implements Part 2 of the challenge requirements:
 - AWS Lambda function that runs every 2 minutes using EventBridge schedule
-- Connects to MongoDB Atlas and inserts click metrics with random values
-- Uses AWS Secrets Manager for secure credential management
+- Connects to DynamoDB and inserts click metrics with random values
+- Fully serverless architecture with AWS native services
 - Fully automated deployment with AWS CDK (TypeScript)
-
-## Lambda Implementation
-
-### Handler Choice Decision
-
-While the challenge provided a basic Lambda handler using environment variables, we implemented a more robust solution using AWS Secrets Manager for the following reasons:
-
-**Provided Handler (Basic):**
-```typescript
-const MONGO_URI = process.env.MONGO_URI;
-```
-
-**Our Implementation (Production-Ready):**
-```typescript
-const secretResponse = await secretsManagerClient.send(command);
-const mongoUri = JSON.parse(secretResponse.SecretString).uri;
-```
-
-**Why we chose our implementation:**
-
-✅ **Security**: Secrets Manager provides encryption at rest and in transit  
-✅ **Rotation**: Supports automatic credential rotation  
-✅ **Audit**: All secret access is logged in CloudTrail  
-✅ **Best Practice**: AWS recommended approach for production workloads  
-✅ **Flexibility**: Easier to manage across environments  
-✅ **Error Handling**: More robust error handling and logging  
-
-Both approaches satisfy the requirement "use AWS Secrets Manager **or an environment variable**", but Secrets Manager is the industry standard for production applications.
 
 ## Architecture
 
@@ -45,16 +17,23 @@ EventBridge Rule (rate: 2 minutes)
     ↓
 AWS Lambda Function
     ↓
-MongoDB Atlas Collection (clicks)
+DynamoDB Table (clicks)
 ```
 
 **Data Structure:**
 ```json
 {
-  "timestamp": "2025-10-08T14:02:00Z",
+  "id": "1729877320123-abc123def",
+  "timestamp": "2025-10-08T14:02:00Z", 
   "clicks": 57
 }
 ```
+
+**DynamoDB Table Schema:**
+- **Table Name:** `ClicksTable`
+- **Partition Key:** `id` (String)
+- **Billing Mode:** Pay-per-request (on-demand)
+- **Encryption:** AWS managed keys
 
 ## Quick Start
 
@@ -63,7 +42,6 @@ MongoDB Atlas Collection (clicks)
 - **AWS CLI configured** with credentials (see AWS Setup below)
 - **Node.js 18+** and npm installed
 - **AWS CDK v2** installed globally: `npm install -g aws-cdk`
-- **MongoDB Atlas cluster** or MongoDB instance
 
 ### AWS Setup
 You need AWS credentials configured. Choose one option:
@@ -93,45 +71,36 @@ Your AWS user/role needs permissions for:
 - IAM (roles and policies management)
 - Lambda (full access)
 - EventBridge (full access)
+- DynamoDB (full access)
 - CloudWatch Logs
-- Secrets Manager (read access)
 - S3 (for CDK assets)
 
-See `iam-policy-example.json` for detailed permissions.
+## Deployment
 
-## Deployment Options
-
-### Option 1: AWS Deployment (Production)
-Deploy to AWS using CDK:
+### Quick Deploy
 ```bash
-# Setup AWS credentials
-aws configure
+# Install dependencies
+npm install
 
 # Deploy to AWS
-./deploy.sh
+npm run deploy
 ```
 
-### Option 2: Local Development (No AWS Required)
-Run locally without AWS:
+### Manual Steps
 ```bash
-# Setup local environment
-npm run local:setup
+# 1. Install dependencies
+npm install
 
-# Create .env file with MongoDB connection
-cp .env.example .env
-# Edit .env with your MongoDB URI
+# 2. Synthesize CloudFormation template
+npm run synth
 
-# Run simulation locally
-npm run local:start     # Runs every 2 minutes
-npm run local:once      # Run once manually
-npm run local:test      # Test MongoDB connection
+# 3. Deploy to AWS
+npm run deploy
+
+# 4. (Optional) View deployed resources
+aws dynamodb describe-table --table-name ClicksTable
+aws events list-rules --name-prefix ClicksSchedule
 ```
-
-### Option 3: GitHub Actions (CI/CD)
-Automatic deployment via GitHub Actions:
-- See `GITHUB_ACTIONS_SETUP.md` for OIDC configuration
-- Uses IAM Roles (more secure than Access Keys)
-- Deploys on push to main branch
 
 ## Project Structure
 
@@ -169,25 +138,65 @@ aws lambda invoke \
 
 ## Security Features
 
-- MongoDB URI stored securely in AWS Secrets Manager
-- Lambda has minimal IAM permissions (only read access to specific secret)
-- Connection reuse to avoid MongoDB connection limits
-- No hardcoded credentials in code or infrastructure
+- DynamoDB table with encryption at rest using AWS managed keys
+- Lambda has minimal IAM permissions (only write access to specific DynamoDB table)
+- Point-in-time recovery enabled for data protection
+- No hardcoded credentials or sensitive data in code
 
 ## CI/CD
 
-GitHub Actions workflow automatically:
-- Validates and tests code on pull requests
-- Runs security scans
-- Deploys to AWS on pushes to main branch
-- Includes manual deployment trigger with environment selection
+GitHub Actions workflow provides **manual deployment control**:
+- **Manual-only execution** (no automatic deployments)
+- **Validates and tests** code before deployment
+- **Choose action:** deploy, destroy, or synth
+- **Post-deployment verification** of all resources
+- **Automatic cleanup** on deployment failures
+
+### GitHub Actions Setup
+
+**Required GitHub Environment:**
+1. Go to `Settings → Environments → New environment`
+2. Name: `production`
+3. Add protection rules (optional):
+   - Required reviewers
+   - Wait timer
+   - Deployment branches: `main` only
+
+**OIDC Role Configuration:**
+- Uses existing role: `arn:aws:iam::397952075453:role/github-actions-role`
+- No additional secrets needed (uses OIDC token exchange)
+- Automatic credential management via AWS STS
+
+### How to Deploy
+
+**All operations are manual via GitHub Actions:**
+
+#### 🚀 Deploy Infrastructure
+1. **Go to Actions tab** → **"Deploy CDK Lambda Clicks"**
+2. **Click "Run workflow"** → **Choose action:**
+   - **`deploy`** - Deploy infrastructure to AWS
+   - **`synth`** - Generate CloudFormation template only
+3. **Click "Run workflow"** to execute
+
+#### 🗑️ Destroy Infrastructure  
+1. **Go to Actions tab** → **"Destroy CDK Lambda Clicks"**
+2. **Click "Run workflow"**
+3. **Type "DESTROY"** in confirmation field (exact match required)
+4. **Choose environment:** production
+5. **Click "Run workflow"** to execute
+
+**⚠️ Destroy is irreversible and requires explicit confirmation!**
+
+### Quick Access
+- **Deploy:** `Actions → Deploy CDK Lambda Clicks → Run workflow`
+- **Destroy:** `Actions → Destroy CDK Lambda Clicks → Run workflow → Type "DESTROY"`
 
 ## Cost Estimation
 
-- Lambda: ~$0.20/month
-- EventBridge: ~$1.00/month
-- Secrets Manager: ~$0.40/month
-- **Total: ~$1.60/month**
+- Lambda: ~$0.20/month (22,000 executions)
+- EventBridge: ~$1.00/month (22,000 events)
+- DynamoDB: ~$0.25/month (on-demand pricing for low volume)
+- **Total: ~$1.45/month**
 
 ## Contributing
 

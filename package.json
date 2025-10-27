@@ -1,60 +1,51 @@
 {
   "name": "cdk-lambda-clicks",
   "version": "1.0.0",
-  "description": "AWS CDK project that deploys a Lambda function to insert random click metrics into MongoDB Atlas every 2 minutes",
-  "bin": {
-    "cdk-lambda-clicks": "bin/cdk-lambda-clicks.js"
-  },
+  "description": "AWS CDK project that deploys a Lambda function to insert random click metrics into DynamoDB",
+  "main": "lib/index.js",
   "scripts": {
     "build": "tsc",
     "watch": "tsc -w",
-    "test": "jest",
+    "test": "jest --clearCache && jest",
+    "test:watch": "jest --watch",
     "cdk": "cdk",
-    "deploy": "npm run build && cdk deploy",
-    "destroy": "cdk destroy",
-    "synth": "cdk synth",
+    "synth": "npm run build && cdk synth",
+    "deploy": "npm run build && cdk deploy --require-approval never",
+    "destroy": "cdk destroy --force",
     "diff": "cdk diff",
-    "local:setup": "chmod +x setup-local.sh && ./setup-local.sh",
-    "local:start": "ts-node local/simulator.ts start",
-    "local:once": "ts-node local/simulator.ts once",
-    "local:test": "ts-node local/simulator.ts test"
+    "bootstrap": "cdk bootstrap"
   },
   "devDependencies": {
+    "@types/aws-lambda": "^8.10.119",
     "@types/jest": "^29.5.5",
-    "@types/node": "^20.6.3",
-    "aws-cdk": "2.95.1",
+    "@types/node": "^20.6.0",
     "jest": "^29.7.0",
     "ts-jest": "^29.1.1",
-    "ts-node": "^10.9.1",
-    "typescript": "~5.1.6"
+    "typescript": "~5.2.2",
+    "aws-cdk": "2.100.0",
+    "aws-cdk-lib": "2.100.0",
+    "esbuild": "^0.19.0"
   },
   "dependencies": {
-    "@aws-sdk/client-secrets-manager": "^3.423.0",
-    "aws-cdk-lib": "2.95.1",
     "constructs": "^10.0.0",
-    "dotenv": "^16.6.1",
-    "mongodb": "^6.20.0",
-    "source-map-support": "^0.5.21"
-  },
-  "jest": {
-    "testMatch": [
-      "**/*.test.ts"
-    ],
-    "preset": "ts-jest",
-    "testEnvironment": "node"
-  },
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/your-username/cdk-lambda-clicks.git"
+    "@aws-sdk/client-dynamodb": "^3.400.0",
+    "@aws-sdk/lib-dynamodb": "^3.400.0",
+    "source-map-support": "^0.5.21",
+    "aws-cdk-lib": "2.100.0",
+    "aws-lambda": "^1.0.7"
   },
   "keywords": [
     "aws",
     "cdk",
     "lambda",
-    "mongodb",
-    "eventbridge",
+    "dynamodb",
+    "serverless",
     "typescript"
   ],
   "author": "Your Name",
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/your-username/cdk-lambda-clicks.git"
+  }
 }

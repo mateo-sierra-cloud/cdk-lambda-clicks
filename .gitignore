@@ -1,43 +1,28 @@
-# Dependency directories
+# CDK files
+*.js
+*.js.map
+*.d.ts
+node_modules/
+cdk.out/
+.cdk.staging/
+.parcel-cache/
+cdk.context.json
+
+# TypeScript
+dist/
+build/
+
+# Dependencies
 node_modules/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# CDK asset staging directory
-.cdk.staging
-cdk.out
-
-# TypeScript cache
-*.tsbuildinfo
-
-# OS generated files
-.DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# Build outputs
-dist/
-build/
-lib/**/*.js
-lib/**/*.d.ts
-bin/**/*.js
-bin/**/*.d.ts
-
-# Logs
-logs
-*.log
+# Runtime data
+pids/
+*.pid
+*.seed
+*.pid.lock
 
 # Coverage directory used by tools like istanbul
 coverage/
@@ -55,6 +40,12 @@ jspm_packages/
 # Optional eslint cache
 .eslintcache
 
+# Microbundle cache
+.rpt2_cache/
+.rts2_cache_cjs/
+.rts2_cache_es/
+.rts2_cache_umd/
+
 # Optional REPL history
 .node_repl_history
 
@@ -66,31 +57,52 @@ jspm_packages/
 
 # dotenv environment variables file
 .env
+.env.test
 .env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.production
 
-# Runtime data
-pids
-*.pid
-*.seed
-*.pid.lock
+# parcel-bundler cache (https://parceljs.org/)
+.cache
+.parcel-cache
+
+# next.js build output
+.next
+
+# nuxt.js build output
+.nuxt
+
+# vuepress build output
+.vuepress/dist
 
 # Serverless directories
-.serverless
+.serverless/
 
-# AWS SAM
-.aws-sam/
+# FuseBox cache
+.fusebox/
 
-# Local DynamoDB
+# DynamoDB Local files
 .dynamodb/
 
-# CDK Context & Staging files
-cdk.context.json
+# TernJS port file
+.tern-port
 
-# Lambda response files
-response.json
+# OS files
+.DS_Store
+Thumbs.db
 
-# Test artifacts
-test-results.xml
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Logs
+*.log
+
+# Test results
+test-results/
+junit.xml
+
+# Local development files
+local/
+*.local.*
