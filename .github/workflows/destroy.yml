@@ -1,0 +1,225 @@
+name: Destroy CDK Lambda Clicks
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_destroy:
+        description: 'Type "DESTROY" to confirm deletion of all resources'
+        required: true
+        type: string
+      environment:
+        description: 'Environment to destroy (must match stack)'
+        required: true
+        default: 'production'
+        type: choice
+        options:
+        - production
+
+env:
+  AWS_REGION: us-east-1
+  NODE_VERSION: '18'
+
+jobs:
+  validate-destroy:
+    name: Validate Destroy Request
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Validate Confirmation
+      run: |
+        if [ "${{ github.event.inputs.confirm_destroy }}" != "DESTROY" ]; then
+          echo "❌ Invalid confirmation. You must type 'DESTROY' exactly to proceed."
+          echo "You typed: '${{ github.event.inputs.confirm_destroy }}'"
+          exit 1
+        fi
+        echo "✅ Destroy confirmation validated"
+
+    - name: Display Warning
+      run: |
+        echo "⚠️ WARNING: This will permanently delete ALL resources!"
+        echo "📋 Resources to be destroyed:"
+        echo "  - DynamoDB Table (ClicksTable)"
+        echo "  - Lambda Function" 
+        echo "  - EventBridge Rule"
+        echo "  - IAM Roles and Policies"
+        echo "  - CloudWatch Log Groups"
+        echo "🔥 This action is IRREVERSIBLE!"
+
+  destroy:
+    name: Destroy Infrastructure
+    runs-on: ubuntu-latest
+    needs: validate-destroy
+    environment: production
+    
+    permissions:
+      id-token: write   # Required for OIDC
+      contents: read    # Required to checkout code
+
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        role-to-assume: ${{ secrets.ROLE_ARN }}
+        role-session-name: GitHubActions-CDKDestroy
+        aws-region: ${{ env.AWS_REGION }}
+        audience: sts.amazonaws.com
+
+    - name: Verify AWS identity
+      run: |
+        echo "Repo: $GITHUB_REPOSITORY | Ref: $GITHUB_REF | Env: ${{ job.environment }}"
+        aws sts get-caller-identity
+        export CDK_DEFAULT_ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+        export CDK_DEFAULT_REGION=${{ env.AWS_REGION }}
+        echo "CDK_DEFAULT_ACCOUNT=$CDK_DEFAULT_ACCOUNT"
+        echo "CDK_DEFAULT_REGION=$CDK_DEFAULT_REGION"
+
+    - name: Install Dependencies
+      run: npm install
+
+    - name: Build Project
+      run: npm run build
+
+    - name: Check Stack Exists
+      id: stack-check
+      run: |
+        if aws cloudformation describe-stacks --stack-name CdkLambdaClicksStack --region ${{ env.AWS_REGION }} 2>/dev/null; then
+          echo "stack-exists=true" >> $GITHUB_OUTPUT
+          echo "✅ Stack found - proceeding with destroy"
+          
+          # Get stack info
+          STACK_STATUS=$(aws cloudformation describe-stacks --stack-name CdkLambdaClicksStack --query 'Stacks[0].StackStatus' --output text)
+          echo "📊 Current stack status: $STACK_STATUS"
+          
+          # List resources
+          echo "📋 Resources in stack:"
+          aws cloudformation describe-stack-resources --stack-name CdkLambdaClicksStack --query 'StackResources[].{Type:ResourceType,Id:LogicalResourceId,Status:ResourceStatus}' --output table
+        else
+          echo "stack-exists=false" >> $GITHUB_OUTPUT
+          echo "ℹ️ No stack found to destroy"
+        fi
+
+    - name: Backup Stack Info
+      if: steps.stack-check.outputs.stack-exists == 'true'
+      run: |
+        echo "💾 Backing up stack information..."
+        mkdir -p destroy-backup
+        
+        # Backup stack template
+        aws cloudformation get-template --stack-name CdkLambdaClicksStack > destroy-backup/stack-template.json
+        
+        # Backup stack parameters and outputs
+        aws cloudformation describe-stacks --stack-name CdkLambdaClicksStack > destroy-backup/stack-info.json
+        
+        echo "✅ Stack information backed up"
+
+    - name: CDK Destroy
+      if: steps.stack-check.outputs.stack-exists == 'true'
+      run: |
+        echo "🗑️ Starting CDK destroy process..."
+        echo "⏰ This may take several minutes..."
+        export CDK_DEFAULT_ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+        export CDK_DEFAULT_REGION=${{ env.AWS_REGION }}
+        timeout 20m npm run destroy -- CdkLambdaClicksStack || {
+          echo "❌ Destroy timed out or failed"
+          echo "📊 Checking current stack status..."
+          aws cloudformation describe-stacks --stack-name CdkLambdaClicksStack --query 'Stacks[0].StackStatus' --output text || echo "Stack may be deleted"
+          exit 1
+        }
+        echo "✅ CDK destroy completed successfully!"
+
+    - name: Verify Destruction
+      run: |
+        echo "🔍 Verifying all resources are destroyed..."
+        
+        # Check if stack still exists
+        if aws cloudformation describe-stacks --stack-name CdkLambdaClicksStack --region ${{ env.AWS_REGION }} 2>/dev/null; then
+          echo "❌ Stack still exists after destroy!"
+          STACK_STATUS=$(aws cloudformation describe-stacks --stack-name CdkLambdaClicksStack --query 'Stacks[0].StackStatus' --output text)
+          echo "Stack status: $STACK_STATUS"
+          exit 1
+        else
+          echo "✅ Stack successfully destroyed"
+        fi
+        
+        # Check DynamoDB table
+        if aws dynamodb describe-table --table-name ClicksTable 2>/dev/null; then
+          echo "⚠️ DynamoDB table still exists"
+        else
+          echo "✅ DynamoDB table destroyed"
+        fi
+
+    - name: Cleanup Summary
+      run: |
+        echo "## 🗑️ Infrastructure Destroyed Successfully!" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "### ✅ Destroyed Resources:" >> $GITHUB_STEP_SUMMARY
+        echo "- DynamoDB Table (ClicksTable)" >> $GITHUB_STEP_SUMMARY
+        echo "- Lambda Function" >> $GITHUB_STEP_SUMMARY
+        echo "- EventBridge Rule (ClicksSchedule)" >> $GITHUB_STEP_SUMMARY
+        echo "- IAM Roles and Policies" >> $GITHUB_STEP_SUMMARY
+        echo "- CloudWatch Log Groups" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "### 💰 Cost Impact:" >> $GITHUB_STEP_SUMMARY
+        echo "- Monthly costs reduced to $0" >> $GITHUB_STEP_SUMMARY
+        echo "- All billable resources removed" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "### 🔄 To Redeploy:" >> $GITHUB_STEP_SUMMARY
+        echo '```bash' >> $GITHUB_STEP_SUMMARY
+        echo "# Use the Deploy workflow" >> $GITHUB_STEP_SUMMARY
+        echo "Actions → Deploy CDK Lambda Clicks → Run workflow → deploy" >> $GITHUB_STEP_SUMMARY
+        echo '```' >> $GITHUB_STEP_SUMMARY
+
+  cleanup-failed-destroy:
+    name: Handle Failed Destroy
+    runs-on: ubuntu-latest
+    needs: destroy
+    if: failure()
+    
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+    - name: Configure AWS credentials
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        role-to-assume: ${{ secrets.ROLE_ARN }}
+        role-session-name: GitHubActions-CDKDestroyCleanup
+        aws-region: ${{ env.AWS_REGION }}
+
+    - name: Verify AWS identity
+      run: |
+        echo "Repo: $GITHUB_REPOSITORY | Ref: $GITHUB_REF | Env: ${{ job.environment }}"
+        aws sts get-caller-identity
+
+    - name: Analyze Failed Destroy
+      run: |
+        echo "❌ Destroy failed. Analyzing current state..."
+        
+        if aws cloudformation describe-stacks --stack-name CdkLambdaClicksStack --region ${{ env.AWS_REGION }} 2>/dev/null; then
+          STACK_STATUS=$(aws cloudformation describe-stacks --stack-name CdkLambdaClicksStack --query 'Stacks[0].StackStatus' --output text)
+          echo "📊 Stack status: $STACK_STATUS"
+          
+          echo "📋 Resources that may need manual cleanup:"
+          aws cloudformation describe-stack-resources --stack-name CdkLambdaClicksStack --query 'StackResources[?ResourceStatus!=`DELETE_COMPLETE`].{Type:ResourceType,Id:LogicalResourceId,Status:ResourceStatus}' --output table
+          
+          echo "## ⚠️ Destroy Failed - Manual Cleanup Required" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Stack Status: $STACK_STATUS" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Manual Cleanup Steps:" >> $GITHUB_STEP_SUMMARY
+          echo "1. Check AWS Console for stack events" >> $GITHUB_STEP_SUMMARY
+          echo "2. Manually delete stuck resources" >> $GITHUB_STEP_SUMMARY
+          echo "3. Try destroy workflow again" >> $GITHUB_STEP_SUMMARY
+          echo "4. Contact AWS support if needed" >> $GITHUB_STEP_SUMMARY
+        else
+          echo "✅ Stack was actually destroyed successfully"
+        fi
